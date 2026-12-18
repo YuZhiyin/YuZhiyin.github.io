@@ -216,12 +216,779 @@ for (const [gid, label] of paperGroups) {
   }
 }
 
-const songs = $('#songs');
-for (const t of TRACKS) {
-  const url = 'https://music.163.com/#/search/m/?s=' + encodeURIComponent(t.title+' '+t.artist) + '&type=1';
-  songs.append(h('a',{class:'song',href:url,target:'_blank',rel:'noopener noreferrer'},
-    h('img',{src:t.cover,alt:'',loading:'lazy'}),h('span',{},h('b',{text:t.title}),h('small',{text:t.artist})),h('span',{text:'↗'})));
+
+TRACKS.forEach(t => { t.src = t.n + '.m4a'; });
+const stage = $('#music');
+const panel = $('#playerPanel');
+const nowArt = $('#nowArt');
+const artA = $('#artImgA');
+const artB = $('#artImgB');
+const artBlank = $('#artBlank');
+const blankTitle = $('#blankTitle');
+const blankArtist = $('#blankArtist');
+const trackTitle = $('#trackTitle');
+const trackArtist = $('#trackArtist');
+const scrub = $('#scrub');
+const scrubFill = $('#scrubFill');
+const scrubKnob = $('#scrubKnob');
+const timeNow = $('#timeNow');
+const timeLeft = $('#timeLeft');
+const btnPlay = $('#btnPlay');
+const btnPrev = $('#btnPrev');
+const btnNext = $('#btnNext');
+const btnMute = $('#btnMute');
+const btnShuffle = $('#btnShuffle');
+const btnRepeat = $('#btnRepeat');
+const btnLike = $('#btnLike');
+const btnMore = $('#btnMore');
+const trackMenu = $('#trackMenu');
+const menuCopy = $('#menuCopy');
+const menuSearch = $('#menuSearch');
+const volRange = $('#volRange');
+const trackCount = $('#trackCount');
+const trackList = $('#trackList');
+const playerError = $('#playerError');
+const ambientStacks = [$('#ambientA'), $('#ambientB')];
+const lyricsDialog = $('#lyrics');
+const lyricsBtn = $('#lyricsOpen');
+const lyricsClose = $('#lyricsClose');
+const lyricsScroll = $('#lyricsScroll');
+const lyricsList = $('#lyricsList');
+const lyricsEmpty = $('#lyricsEmpty');
+const lyricsCount = $('#lyricsCount');
+const lyricsTitle = $('#lyricsTitle');
+const lyricsSub = $('#lyricsSub');
+const lyricsArt = $('#lyricsArt');
+const lyricsBg = $('#lyricsBg');
+
+const audio = new Audio();
+audio.preload = 'none';
+audio.muted = false;
+
+const pad2 = (value) => String(value).padStart(2, '0');
+const fmt = (value) => {
+  const s = Math.max(0, Math.round(Number(value) || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svgIcon(d) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', d);
+  svg.appendChild(path);
+  return svg;
 }
+
+let current = 0;
+let playing = false;
+let dragging = false;
+let dragTime = 0;
+let hasSource = false;
+let pendingPlay = false;
+let shuffle = false;
+let repeat = 'off';
+let frontImg = artA;
+let backImg = artB;
+let ambientIndex = 0;
+let ambientToken = 0;
+const ambientDecoded = new Map();
+let artToken = 0;
+let pendingSeek = null;
+let lyricsLines = [];
+let lyricIndex = -1;
+let lyricsTrack = -1;
+let lyricsToken = 0;
+let lastLyricFocus = null;
+
+const likes = new Set();
+try {
+  const saved = JSON.parse(localStorage.getItem('zhiyin-likes') || '[]');
+  for (const n of Array.isArray(saved) ? saved : []) likes.add(String(n));
+} catch {
+  /* first visit, or storage blocked */
+}
+const saveLikes = () => {
+  try { localStorage.setItem('zhiyin-likes', JSON.stringify([...likes])); } catch { /* ignore */ }
+};
+
+try {
+  const savedVolume = localStorage.getItem('zhiyin-volume');
+  if (savedVolume !== null) {
+    const volume = Number(savedVolume);
+    if (Number.isFinite(volume)) audio.volume = Math.min(1, Math.max(0, volume));
+  }
+} catch {
+  /* ignore */
+}
+
+const trackRows = TRACKS.map((track, i) =>
+  h('li', {},
+    h('button', {
+      class: 'qrow',
+      type: 'button',
+      dataset: { index: String(i) },
+      'aria-label': `播放 ${track.title} — ${track.artist}`,
+      onclick: () => selectTrack(i, true),
+    },
+      h('span', { class: 'qrow__lead' },
+        h('span', { class: 'qrow__n', 'aria-hidden': 'true', text: pad2(i + 1) }),
+        h('span', { class: 'qrow__play', 'aria-hidden': 'true' }, svgIcon('M6 4.8v14.4L18 12z')),
+        h('span', { class: 'eq', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
+      ),
+      h('span', { class: 'qrow__main' },
+        h('span', { class: 'qrow__title', text: track.title }),
+        h('span', { class: 'qrow__artist', text: track.artist }),
+      ),
+      h('span', { class: 'qrow__dur', text: fmt(track.dur) }),
+    ),
+  ),
+);
+trackList.append(...trackRows);
+
+/* Real-time spectrum: drive the active row's equaliser from the actual audio */
+const eqState = { ctx: null, analyser: null, data: null, raf: 0 };
+const EQ_RANGES = [[1, 4], [4, 9], [9, 18]];
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+function eqBars() {
+  return Array.from(trackRows[current]?.querySelectorAll('.eq i') || []);
+}
+
+function ensureAudioGraph() {
+  if (eqState.ctx) return eqState.ctx;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  try {
+    const ctx = new Ctx();
+    const source = ctx.createMediaElementSource(audio);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 128;
+    analyser.smoothingTimeConstant = 0.75;
+    source.connect(analyser);
+    analyser.connect(ctx.destination);
+    eqState.ctx = ctx;
+    eqState.analyser = analyser;
+    eqState.data = new Uint8Array(analyser.frequencyBinCount);
+    panel.classList.add('eq-live');
+    return ctx;
+  } catch {
+    return null;
+  }
+}
+
+function paintEq() {
+  eqState.raf = 0;
+  if (!eqState.analyser || !playing) return;
+  const { analyser, data } = eqState;
+  analyser.getByteFrequencyData(data);
+  const bars = eqBars();
+  for (let i = 0; i < bars.length; i++) {
+    const [lo, hi] = EQ_RANGES[i] || EQ_RANGES[EQ_RANGES.length - 1];
+    let sum = 0;
+    let peak = 0;
+    for (let b = lo; b < hi && b < data.length; b += 1) {
+      sum += data[b];
+      if (data[b] > peak) peak = data[b];
+    }
+    const level = Math.max(sum / Math.max(1, hi - lo), peak * 0.85) / 255;
+    const height = 14 + Math.pow(Math.min(1, level), 0.8) * 86;
+    bars[i].style.height = `${height}%`;
+  }
+  eqState.raf = requestAnimationFrame(paintEq);
+}
+
+function startEq() {
+  if (reduceMotion.matches) return;
+  if (!ensureAudioGraph()) return;
+  if (eqState.ctx.state === 'suspended') eqState.ctx.resume().catch(() => {});
+  if (!eqState.raf) eqState.raf = requestAnimationFrame(paintEq);
+}
+
+function stopEq() {
+  if (eqState.raf) {
+    cancelAnimationFrame(eqState.raf);
+    eqState.raf = 0;
+  }
+  for (const bar of document.querySelectorAll('#trackList .eq i')) bar.style.removeProperty('height');
+}
+
+function paintLike() {
+  const liked = likes.has(TRACKS[current].n);
+  btnLike.classList.toggle('is-on', liked);
+  btnLike.setAttribute('aria-pressed', String(liked));
+  btnLike.setAttribute('aria-label', liked ? '取消喜欢' : '喜欢这首歌');
+}
+
+function paintShuffle() {
+  btnShuffle.classList.toggle('is-on', shuffle);
+  btnShuffle.setAttribute('aria-pressed', String(shuffle));
+}
+
+function paintRepeat() {
+  const on = repeat !== 'off';
+  btnRepeat.classList.toggle('is-on', on);
+  btnRepeat.classList.toggle('is-one', repeat === 'one');
+  btnRepeat.setAttribute('aria-pressed', String(on));
+  btnRepeat.setAttribute('aria-label', repeat === 'one' ? '单曲循环' : repeat === 'all' ? '列表循环' : '循环已关闭');
+}
+
+function paintVolume() {
+  volRange.value = String(audio.volume);
+  volRange.style.setProperty('--vol', `${Math.round(audio.volume * 100)}%`);
+  const silent = audio.muted || audio.volume === 0;
+  btnMute.classList.toggle('is-muted', silent);
+  btnMute.setAttribute('aria-pressed', String(silent));
+  btnMute.setAttribute('aria-label', silent ? '取消静音' : '静音');
+}
+
+function showBlank(track) {
+  artBlank.hidden = false;
+  blankTitle.textContent = track.title;
+  blankArtist.textContent = track.artist;
+  frontImg.classList.remove('is-front');
+}
+
+function paintArt(track) {
+  const token = ++artToken;
+  if (!track.cover) {
+    showBlank(track);
+    return;
+  }
+  if (frontImg.getAttribute('src') === track.cover && frontImg.complete && frontImg.naturalWidth) {
+    artBlank.hidden = true;
+    return;
+  }
+  const probe = new Image();
+  probe.decoding = 'async';
+  probe.onload = () => {
+    if (token !== artToken) return;
+    artBlank.hidden = true;
+    backImg.src = track.cover;
+    backImg.classList.add('is-front');
+    frontImg.classList.remove('is-front');
+    [frontImg, backImg] = [backImg, frontImg];
+  };
+  probe.onerror = () => {
+    if (token !== artToken) return;
+    showBlank(track);
+  };
+  probe.src = track.cover;
+}
+
+function preloadAmbient(url) {
+  if (ambientDecoded.has(url)) return ambientDecoded.get(url);
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = url;
+  const done = (typeof img.decode === 'function' ? img.decode() : Promise.resolve()).catch(() => {});
+  ambientDecoded.set(url, done);
+  return done;
+}
+
+function paintAmbient(track) {
+  if (!track.cover) return;
+  const token = ++ambientToken;
+  const art = new URL(track.cover, document.baseURI).href;
+  preloadAmbient(art).then(() => {
+    if (token !== ambientToken) return;
+    const next = ambientStacks[1 - ambientIndex];
+    const prev = ambientStacks[ambientIndex];
+    if (next.classList.contains('is-live') && next.style.getPropertyValue('--art') === `url("${art}")`) return;
+    next.style.setProperty('--art', `url("${art}")`);
+    next.classList.add('is-live');
+    prev.classList.remove('is-live');
+    ambientIndex = 1 - ambientIndex;
+  });
+}
+
+function paintTrack() {
+  const track = TRACKS[current];
+  trackTitle.textContent = track.title;
+  trackArtist.textContent = track.album ? `${track.artist} — ${track.album}` : track.artist;
+  trackCount.textContent = `${pad2(current + 1)} / ${pad2(TRACKS.length)}`;
+  nowArt.setAttribute('aria-label', `${track.title}，${track.artist} 的封面`);
+  menuSearch.href = `https://music.apple.com/cn/search?term=${encodeURIComponent(`${track.title} ${track.artist}`)}`;
+  trackRows.forEach((li, i) => {
+    const btn = li.firstElementChild;
+    btn.classList.toggle('is-active', i === current);
+    if (i === current) btn.setAttribute('aria-current', 'true');
+    else btn.removeAttribute('aria-current');
+  });
+  panel.classList.toggle('is-playing', playing);
+  btnPlay.setAttribute('aria-label', playing ? '暂停' : '播放');
+  paintLyricsMeta();
+  if (lyricsDialog.open) loadLyricsForCurrent();
+  paintLike();
+  paintShuffle();
+  paintRepeat();
+}
+
+const durationOf = () => (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : TRACKS[current].dur);
+
+function paintProgress(seconds) {
+  const duration = durationOf();
+  const clamped = Math.min(duration, Math.max(0, seconds));
+  const pct = duration ? (clamped / duration) * 100 : 0;
+  scrubFill.style.width = `${pct}%`;
+  scrubKnob.style.left = `${pct}%`;
+  timeNow.textContent = fmt(clamped);
+  timeLeft.textContent = `-${fmt(Math.max(0, duration - clamped))}`;
+  scrub.setAttribute('aria-valuenow', String(Math.round(pct)));
+  scrub.setAttribute('aria-valuetext', `${fmt(clamped)} / ${fmt(duration)}`);
+  if (lyricsDialog.open) paintLyricAt(clamped);
+}
+
+function paintLyricsMeta() {
+  const track = TRACKS[current];
+  lyricsTitle.textContent = track.title;
+  lyricsSub.textContent = track.album ? `${track.artist} — ${track.album}` : track.artist;
+  lyricsArt.alt = `${track.title} 的封面`;
+  if (track.cover) {
+    lyricsArt.src = track.cover;
+    lyricsBg.style.setProperty('--lyrics-art', `url("${new URL(track.cover, document.baseURI).href}")`);
+  }
+  lyricsCount.textContent = `${pad2(current + 1)} / ${pad2(TRACKS.length)}`;
+}
+
+/* Parse an .lrc file. Both files start with JSON credit lines ({t, c:[{tx}]});
+ * those are metadata, so they are skipped — only [mm:ss.xxx] lyric timestamps
+ * are synced. A lyric line may carry several timestamps. */
+function parseLrc(raw) {
+  const out = [];
+  const stamp = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+  for (const rawLine of String(raw).split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith('{')) continue;
+    const stamps = [...line.matchAll(stamp)];
+    if (!stamps.length) continue;
+    const text = line.replace(stamp, '').trim();
+    if (!text) continue;
+    for (const m of stamps) {
+      const frac = (m[3] || '0').padEnd(3, '0').slice(0, 3);
+      out.push({ time: Number(m[1]) * 60 + Number(m[2]) + Number(frac) / 1000, text });
+    }
+  }
+  out.sort((a, b) => a.time - b.time);
+  return out;
+}
+
+function renderLyricsList() {
+  lyricsList.replaceChildren();
+  lyricIndex = -1;
+  lastLyricFocus = null;
+  if (!lyricsLines.length) {
+    lyricsList.hidden = true;
+    lyricsEmpty.hidden = false;
+    return;
+  }
+  lyricsList.hidden = false;
+  lyricsEmpty.hidden = true;
+  const frag = document.createDocumentFragment();
+  lyricsLines.forEach((line, i) => {
+    const btn = h('button', {
+      class: 'lyr',
+      type: 'button',
+      dataset: { index: String(i) },
+      onclick: () => seekToLyric(i),
+    }, line.text);
+    frag.append(h('li', null, btn));
+  });
+  lyricsList.append(frag);
+  lyricsScroll.scrollTop = 0;
+}
+
+function seekToLyric(i) {
+  const line = lyricsLines[i];
+  if (!line) return;
+  if (audio.readyState > 0) audio.currentTime = line.time;
+  else pendingSeek = line.time;
+  paintProgress(line.time);
+  paintLyricAt(line.time, true);
+}
+
+function paintLyricAt(seconds, force) {
+  if (!lyricsLines.length) return;
+  let idx = -1;
+  for (let i = 0; i < lyricsLines.length; i += 1) {
+    if (lyricsLines[i].time <= seconds + 0.15) idx = i;
+    else break;
+  }
+  if (idx === lyricIndex && !force) return;
+  lyricIndex = idx;
+  if (lastLyricFocus) {
+    lastLyricFocus.classList.remove('is-active');
+    lastLyricFocus = null;
+  }
+  if (idx < 0) return;
+  const row = lyricsList.children[idx];
+  const active = row ? row.firstElementChild : null;
+  if (!active) return;
+  active.classList.add('is-active');
+  lastLyricFocus = active;
+  const box = lyricsScroll.getBoundingClientRect();
+  const r = active.getBoundingClientRect();
+  const delta = r.top - box.top - lyricsScroll.clientHeight / 2 + r.height / 2;
+  lyricsScroll.scrollTo({
+    top: Math.max(0, lyricsScroll.scrollTop + delta),
+    behavior: reduceMotion.matches ? 'auto' : 'smooth',
+  });
+}
+
+function loadLyricsForCurrent() {
+  const track = TRACKS[current];
+  if (lyricsTrack === track.n) return;
+  lyricsTrack = track.n;
+  const token = ++lyricsToken;
+  lyricsLines = [];
+  lyricIndex = -1;
+  lastLyricFocus = null;
+  lyricsList.replaceChildren();
+  lyricsList.hidden = true;
+  lyricsEmpty.textContent = '正在加载歌词…';
+  lyricsEmpty.hidden = false;
+  const url = new URL(`${track.n}.lrc`, document.baseURI).href;
+  fetch(url)
+    .then((res) => {
+      if (!res.ok) throw new Error(String(res.status));
+      return res.text();
+    })
+    .then((text) => {
+      if (token !== lyricsToken) return;
+      lyricsLines = parseLrc(text);
+      renderLyricsList();
+      if (!lyricsLines.length) lyricsEmpty.textContent = '这首歌暂时没有歌词。';
+      if (lyricsDialog.open) paintLyricAt(audio.currentTime || 0, true);
+    })
+    .catch(() => {
+      if (token !== lyricsToken) return;
+      lyricsTrack = -1;
+      lyricsLines = [];
+      lyricsList.replaceChildren();
+      lyricsList.hidden = true;
+      lyricsEmpty.textContent = '歌词没能加载出来。';
+      lyricsEmpty.hidden = false;
+    });
+}
+
+function openLyrics() {
+  paintLyricsMeta();
+  if (!lyricsDialog.open) {
+    if (typeof lyricsDialog.showModal === 'function') lyricsDialog.showModal();
+    else lyricsDialog.setAttribute('open', '');
+  }
+  loadLyricsForCurrent();
+  paintLyricAt(audio.currentTime || 0, true);
+}
+
+function closeLyrics() {
+  if (lyricsDialog.open) lyricsDialog.close();
+}
+
+lyricsBtn.addEventListener('click', openLyrics);
+lyricsClose.addEventListener('click', closeLyrics);
+lyricsDialog.addEventListener('click', (event) => {
+  if (event.target === lyricsDialog) closeLyrics();
+});
+lyricsDialog.addEventListener('close', () => {
+  lyricsBtn.focus({ preventScroll: true });
+});
+
+function scrollTrackIntoView() {
+  const row = trackRows[current]?.firstElementChild;
+  if (!row) return;
+  const list = trackList;
+  const r = row.getBoundingClientRect();
+  const l = list.getBoundingClientRect();
+  if (r.top < l.top) list.scrollTop -= l.top - r.top + 6;
+  else if (r.bottom > l.bottom) list.scrollTop += r.bottom - l.bottom + 30;
+}
+
+function clearError() {
+  playerError.hidden = true;
+}
+
+function fail() {
+  playing = false;
+  pendingSeek = null;
+  stopEq();
+  panel.classList.remove('is-playing');
+  btnPlay.classList.remove('is-busy');
+  playerError.hidden = false;
+  paintTrack();
+  paintProgress(audio.currentTime || 0);
+}
+
+function stepIndex(direction) {
+  if (shuffle && TRACKS.length > 1) {
+    let next = current;
+    while (next === current) next = Math.floor(Math.random() * TRACKS.length);
+    return next;
+  }
+  return (current + direction + TRACKS.length) % TRACKS.length;
+}
+
+function selectTrack(index, autoplay) {
+  current = (index + TRACKS.length) % TRACKS.length;
+  const track = TRACKS[current];
+  clearError();
+  pendingSeek = null;
+  playing = false;
+  audio.pause();
+  audio.src = track.src;
+  hasSource = true;
+  paintArt(track);
+  paintAmbient(track);
+  paintTrack();
+  paintProgress(0);
+  scrollTrackIntoView();
+  if (autoplay) play();
+}
+
+function play() {
+  if (!hasSource) {
+    audio.src = TRACKS[current].src;
+    hasSource = true;
+  }
+  pendingPlay = true;
+  btnPlay.classList.add('is-busy');
+  if (!reduceMotion.matches) ensureAudioGraph();
+  audio.play().then(
+    () => {
+      pendingPlay = false;
+      btnPlay.classList.remove('is-busy');
+      clearError();
+    },
+    (error) => {
+      pendingPlay = false;
+      btnPlay.classList.remove('is-busy');
+      if (error && error.name === 'NotAllowedError') toast('浏览器拦了自动播放，再点一次播放');
+      else fail();
+    },
+  );
+}
+
+audio.addEventListener('play', () => { playing = true; paintTrack(); startEq(); });
+audio.addEventListener('pause', () => {
+  playing = false;
+  paintTrack();
+  paintProgress(audio.currentTime);
+  stopEq();
+});
+audio.addEventListener('timeupdate', () => { if (!dragging) paintProgress(audio.currentTime); });
+audio.addEventListener('loadedmetadata', () => {
+  if (pendingSeek !== null) {
+    const target = Math.min(durationOf(), Math.max(0, pendingSeek));
+    pendingSeek = null;
+    audio.currentTime = target;
+    paintProgress(target);
+    return;
+  }
+  paintProgress(audio.currentTime);
+});
+audio.addEventListener('ended', () => {
+  if (repeat === 'one') {
+    audio.currentTime = 0;
+    play();
+    return;
+  }
+  if (repeat === 'off' && !shuffle && current === TRACKS.length - 1) {
+    playing = false;
+    paintTrack();
+    paintProgress(durationOf());
+    return;
+  }
+  selectTrack(stepIndex(1), true);
+});
+audio.addEventListener('error', () => {
+  if (!hasSource) return;
+  fail();
+});
+audio.addEventListener('volumechange', paintVolume);
+
+btnPlay.addEventListener('click', () => {
+  if (playing) audio.pause();
+  else play();
+});
+btnPrev.addEventListener('click', () => selectTrack(stepIndex(-1), playing || pendingPlay));
+btnNext.addEventListener('click', () => selectTrack(stepIndex(1), playing || pendingPlay));
+btnMute.addEventListener('click', () => {
+  const silent = audio.muted || audio.volume === 0;
+  if (silent) {
+    audio.muted = false;
+    if (audio.volume === 0) {
+      audio.volume = 0.6;
+      try { localStorage.setItem('zhiyin-volume', '0.6'); } catch { /* ignore */ }
+    }
+  } else {
+    audio.muted = true;
+  }
+  paintVolume();
+});
+$('#btnRetry').addEventListener('click', () => play());
+
+btnShuffle.addEventListener('click', () => {
+  shuffle = !shuffle;
+  paintShuffle();
+  toast(shuffle ? '随机播放：开' : '随机播放：关');
+});
+
+btnRepeat.addEventListener('click', () => {
+  repeat = repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off';
+  paintRepeat();
+  toast(repeat === 'off' ? '循环：关' : repeat === 'all' ? '列表循环' : '单曲循环');
+});
+
+volRange.addEventListener('input', () => {
+  audio.muted = false;
+  audio.volume = Math.min(1, Math.max(0, Number(volRange.value)));
+  try { localStorage.setItem('zhiyin-volume', String(audio.volume)); } catch { /* ignore */ }
+  paintVolume();
+});
+
+btnLike.addEventListener('click', () => {
+  const n = TRACKS[current].n;
+  if (likes.has(n)) {
+    likes.delete(n);
+    toast('从喜欢里拿掉了');
+  } else {
+    likes.add(n);
+    toast('记下了');
+  }
+  saveLikes();
+  paintLike();
+});
+
+function closeMenu(returnFocus) {
+  if (trackMenu.hidden) return;
+  trackMenu.hidden = true;
+  btnMore.setAttribute('aria-expanded', 'false');
+  if (returnFocus) btnMore.focus();
+}
+
+btnMore.addEventListener('click', (event) => {
+  event.stopPropagation();
+  const open = trackMenu.hidden;
+  trackMenu.hidden = !open;
+  btnMore.setAttribute('aria-expanded', String(open));
+  if (open) menuCopy.focus();
+});
+
+document.addEventListener('pointerdown', (event) => {
+  if (trackMenu.hidden) return;
+  if (trackMenu.contains(event.target) || btnMore.contains(event.target)) return;
+  closeMenu();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !trackMenu.hidden) {
+    event.preventDefault();
+    closeMenu(true);
+  }
+});
+trackMenu.addEventListener('focusout', (event) => {
+  const next = event.relatedTarget;
+  if (!next || next === btnMore || trackMenu.contains(next)) return;
+  closeMenu(false);
+});
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.setAttribute('readonly', '');
+    field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+    document.body.appendChild(field);
+    field.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    field.remove();
+    return ok;
+  }
+}
+
+menuCopy.addEventListener('click', async () => {
+  const track = TRACKS[current];
+  const text = `${track.title} — ${track.artist}`;
+  closeMenu(false);
+  const ok = await copyText(text);
+  toast(ok ? '复制好了' : '复制没成，手动选一下吧');
+  btnMore.focus();
+});
+
+function timeFromPointer(event) {
+  const rect = scrub.getBoundingClientRect();
+  return Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) * durationOf();
+}
+
+scrub.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  dragging = true;
+  scrub.classList.add('is-dragging');
+  scrub.setPointerCapture(event.pointerId);
+  dragTime = timeFromPointer(event);
+  paintProgress(dragTime);
+});
+scrub.addEventListener('pointermove', (event) => {
+  if (!dragging) return;
+  dragTime = timeFromPointer(event);
+  paintProgress(dragTime);
+});
+function endDrag() {
+  if (!dragging) return;
+  dragging = false;
+  scrub.classList.remove('is-dragging');
+  if (audio.readyState > 0) {
+    audio.currentTime = dragTime;
+    paintProgress(dragTime);
+  } else {
+    pendingSeek = dragTime;
+    paintProgress(dragTime);
+  }
+}
+scrub.addEventListener('pointerup', endDrag);
+scrub.addEventListener('pointercancel', endDrag);
+
+scrub.addEventListener('keydown', (event) => {
+  const duration = durationOf();
+  const base = pendingSeek !== null ? pendingSeek : audio.currentTime;
+  let target = null;
+  if (event.key === 'ArrowRight' || event.key === 'ArrowUp') target = base + 5;
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') target = base - 5;
+  else if (event.key === 'Home') target = 0;
+  else if (event.key === 'End') target = duration;
+  if (target === null) return;
+  event.preventDefault();
+  target = Math.min(duration, Math.max(0, target));
+  if (audio.readyState > 0) {
+    audio.currentTime = target;
+    paintProgress(target);
+  } else {
+    pendingSeek = target;
+    paintProgress(target);
+  }
+});
+
+if ('IntersectionObserver' in window) {
+  new IntersectionObserver(
+    (entries) => stage.classList.toggle('is-visible', entries[0].isIntersecting),
+    { rootMargin: '120px 0px' },
+  ).observe(stage);
+} else {
+  stage.classList.add('is-visible');
+}
+
+paintVolume();
+paintArt(TRACKS[current]);
+paintAmbient(TRACKS[current]);
+paintTrack();
+paintProgress(0);
+
 const [leadPost, ...restPosts] = POSTS;
 
 $('#featuredPost').append(
