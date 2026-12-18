@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>余芷茵 — 大模型 · 强化学习 · AI for Science</title>
+<meta name="description" content="余芷茵的个人主页：北京大学直博生，在上海人工智能实验室联合培养。研究大语言模型、强化学习与 AI for Science。">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="logo.png" type="image/png">
+<script>
+  /* 主题在样式表之前落到 <html> 上，避免首屏闪白。 */
+  (function () {
+    try {
+      var t = localStorage.getItem('zhiyin-theme');
+      if (t !== 'light' && t !== 'dark') {
+        t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      }
+      document.documentElement.setAttribute('data-theme', t);
+    } catch (e) {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+  })();
+</script>
+<link rel="preload" href="inter-latin.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="preload" href="noto-sans-sc.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到主要内容</a>
+<div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
+
+<header class="nav">
+  <div class="nav__inner">
+    <a class="brand" href="#top" aria-label="余芷茵，回到首页">
+      <img class="brand__avatar" src="yuzhiyin-portrait.jpg" alt="" width="22" height="22">
+      <span>余芷茵</span>
+    </a>
+    <nav class="nav__links" aria-label="主导航">
+      <a href="#papers">论文</a>
+      <a href="#music">音乐</a>
+      <a href="#writing">文章</a>
+      <a href="#guestbook">留言</a>
+    </nav>
+    <div class="nav__actions">
+      <button class="navbtn navbtn--search" id="searchBtn" type="button" aria-label="搜索本站（Ctrl K）" aria-haspopup="dialog">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.6"></circle><path d="M13.2 13.2 17 17"></path></svg>
+        <span>搜索</span>
+        <kbd>⌘K</kbd>
+      </button>
+      <button class="navbtn navbtn--icon" id="themeBtn" type="button" aria-label="切换浅色模式" aria-pressed="false">
+        <svg class="i-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M17 12.3A7.4 7.4 0 0 1 7.7 3a7.4 7.4 0 1 0 9.3 9.3Z"></path></svg>
+        <svg class="i-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6"></circle><path d="M10 1.8v1.9M10 16.3v1.9M1.8 10h1.9M16.3 10h1.9M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M15.8 4.2l-1.4 1.4M5.6 14.4l-1.4 1.4"></path></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div id="homeView">
+
+    <section class="promo" id="top" aria-labelledby="promoTitle">
+      <figure class="promo__media">
+        <img class="promo__img" src="promo-hero-wide.jpg" width="3000" height="2000" alt="🐟🐟大宝贝的照片" fetchpriority="high" decoding="async">
+        <span class="promo__scrim" aria-hidden="true"></span>
+      </figure>
+      <div class="promo__inner">
+        <p class="promo__title" id="promoTitle" style="white-space:nowrap;font-size:clamp(1.8rem,7.2vw,6.4rem)">I am 🐟🐟.</p>
+        <div class="promo__foot">
+          <span class="promo__price"><span class="promo__cur">RMB</span><span class="promo__num">1 起</span></span>
+          <button class="btn btn--primary promo__buy" id="promoBuy" type="button">购买</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="hero" id="profile" aria-labelledby="heroTitle">
+      <div class="wrap hero__grid">
+        <div class="hero__copy">
+          <p class="eyebrow"><span class="eyebrow__dot" aria-hidden="true"></span>北京大学 · PEKING UNIVERSITY</p>
+          <h1 class="hero__title" id="heroTitle">
+            余芷茵
+            <span lang="en">Zhiyin Yu</span>
+          </h1>
+          <p class="hero__lede">北京大学软件与微电子学院直博生，研究大语言模型、强化学习与智能体。以第一作者在 ACL、IEEE TKDE 等发表数篇论文，参与 InternAgent、Sage-A 系列研发。</p>
+          <div class="hero__cta">
+            <a class="btn btn--primary" href="#papers">查看论文</a>
+            <a class="tlink" href="#/doc/about">关于我<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"></path></svg></a>
+          </div>
+        </div>
+
+        <figure class="stage stage--portrait">
+          <div class="stage__frame">
+            <span class="stage__halo" aria-hidden="true"></span>
+            <img class="stage__img" src="yuzhiyin-portrait.jpg" width="1279" height="1279" alt="余芷茵的照片">
+            <span class="stage__mirror" aria-hidden="true"></span>
+            <span class="stage__plinth" aria-hidden="true"></span>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <section class="band" id="music"><div class="wrap"><header class="sechead"><div class="sechead__lead"><p class="kicker">Listening</p><h2 id="musicTitle">我喜欢的音乐</h2></div><p class="sechead__note">点击曲目，在网易云音乐中搜索 ↗</p></header><div id="songs"></div></div></section>
+<section class="band band--soft" id="papers" aria-labelledby="papersTitle">
+      <div class="wrap">
+        <header class="sechead">
+          <div class="sechead__lead">
+            <p class="kicker">Publications</p>
+            <h2 id="papersTitle">论文</h2>
+          </div>
+        </header>
+        <div class="papers" id="paperRows"></div>
+      </div>
+    </section>
+
+    <section class="band band--soft" id="writing" aria-labelledby="writingTitle">
+      <div class="wrap">
+        <header class="sechead">
+          <div class="sechead__lead">
+            <p class="kicker">Writing</p>
+            <h2 id="writingTitle">最近写的</h2>
+          </div>
+          <a class="sechead__link" href="#/doc/archive">全部文章<span aria-hidden="true">→</span></a>
+        </header>
+        <div id="featuredPost" class="feature"></div>
+        <ol class="rows" id="postRows"></ol>
+        <aside class="repos" aria-labelledby="reposTitle">
+          <p class="kicker" id="reposTitle">GitHub</p>
+          <div id="repoRows" class="repos__list"></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="band band--soft band--guest" id="guestbook" aria-labelledby="guestTitle">
+      <div class="wrap">
+        <header class="sechead">
+          <div class="sechead__lead">
+            <p class="kicker">Guestbook</p>
+            <h2 id="guestTitle">留言板</h2>
+          </div>
+          <p class="sechead__note">不用注册，留个名字就能写。内容只存在你自己的浏览器里。</p>
+        </header>
+
+        <div class="guest">
+          <form class="gform" id="guestForm">
+            <div class="field">
+              <label for="guestName">名字</label>
+              <input id="guestName" name="name" type="text" maxlength="20" autocomplete="nickname" required="" placeholder="怎么称呼">
+            </div>
+            <div class="field">
+              <label for="guestText">说点什么</label>
+              <textarea id="guestText" name="text" rows="3" maxlength="200" required="" placeholder="不用客气，也不用客气话。"></textarea>
+              <p class="field__count"><span id="textCount">0</span> / 200</p>
+            </div>
+            <div class="gform__foot">
+              <p class="micro">只存在本地 · 不会上传</p>
+              <button class="btn btn--primary" type="submit">留下这句</button>
+            </div>
+          </form>
+          <div class="glist" id="guestList" role="list" aria-label="留言"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <article class="docview" id="docView" hidden="" aria-labelledby="docTitle">
+    <div class="wrap wrap--read">
+      <nav class="crumb" aria-label="位置">
+        <a href="#top">首页</a><span aria-hidden="true">/</span><span id="docGroup">页面</span>
+      </nav>
+      <p class="kicker" id="docKicker"></p>
+      <h1 id="docTitle" tabindex="-1"></h1>
+      <p class="doc__meta" id="docMeta"></p>
+      <p class="doc__lede" id="docLede"></p>
+      <div class="doc__body" id="docBody"></div>
+      <nav class="related" aria-labelledby="relatedTitle">
+        <h2 id="relatedTitle">接着看</h2>
+        <div class="related__list" id="docRelated"></div>
+      </nav>
+    </div>
+  </article>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot__cols">
+      <div class="foot__brand">
+        <p class="foot__name">余芷茵</p>
+        <p class="foot__line">北京大学<br>研究大模型、强化学习与 AI for Science。</p>
+      </div>
+      <nav class="foot__col" aria-labelledby="footSite">
+        <h2 id="footSite">站点</h2>
+        <a href="#papers">论文</a>
+        <a href="#music">音乐</a>
+        <a href="#writing">文章</a>
+        <a href="#guestbook">留言</a>
+      </nav>
+      <nav class="foot__col" aria-labelledby="footPages">
+        <h2 id="footPages">页面</h2>
+        <a href="#/doc/about">关于</a>
+        <a href="#/doc/research">研究方向</a>
+        <a href="#/doc/honors">荣誉与奖项</a>
+      </nav>
+      <div class="foot__col">
+        <h2 id="footContact">联系</h2>
+        <a href="mailto:zhiyinyu25@stu.pku.edu.cn">zhiyinyu25@stu.pku.edu.cn</a>
+        <a href="https://github.com/YuZhiyin" target="_blank" rel="noopener">GitHub<span class="ext" aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+    <div class="foot__base">
+      <p>© 2026 余芷茵 · 手写 HTML，没有框架 · 论文与照片只作个人展示</p>
+      <p class="foot__meta">
+        <span>北京 <time id="footClock">--:--</time></span>
+        <span>本地访问 <b id="visitCount">001</b></span>
+        <span><kbd>Ctrl</kbd><kbd>K</kbd> 搜索</span>
+      </p>
+    </div>
+  </div>
+</footer>
+
+<dialog class="cmdk" id="cmdk" aria-label="站内搜索">
+  <div class="cmdk__field">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.6"></circle><path d="M13.2 13.2 17 17"></path></svg>
+    <input id="cmdkInput" type="text" role="combobox" aria-expanded="true" aria-controls="cmdkList" aria-autocomplete="list" aria-activedescendant="" autocomplete="off" spellcheck="false" placeholder="搜索论文、页面或操作" aria-label="搜索">
+    <button class="cmdk__esc" type="button" id="cmdkClose" aria-label="关闭搜索">esc</button>
+  </div>
+  <div class="cmdk__list" id="cmdkList" role="listbox" aria-label="搜索结果"></div>
+  <p class="cmdk__empty" id="cmdkEmpty" hidden=""></p>
+  <div class="cmdk__foot" aria-hidden="true">
+    <span><kbd>↑</kbd><kbd>↓</kbd>选择</span>
+    <span><kbd>↵</kbd>打开</span>
+    <span><kbd>esc</kbd>关闭</span>
+  </div>
+</dialog>
+
+<dialog class="lightbox" id="lightbox" aria-label="查看照片">
+  <button class="lightbox__close" id="lightboxClose" type="button" aria-label="关闭">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+  </button>
+  <figure class="lightbox__figure">
+    <img id="lightboxImg" alt="">
+    <figcaption id="lightboxCap"></figcaption>
+  </figure>
+</dialog>
+
+
+
+<p class="toast" id="toast" role="status" aria-live="polite"></p>
+<div class="konami" id="konami" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+
+<script type="module" src="app.js"></script>
+
+
+
+</body></html>
